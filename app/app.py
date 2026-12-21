@@ -1,5 +1,5 @@
 """
-Sales Analytics Dashboard - versi 1
+Sales Analytics Dashboard - versi 1.1
 Jalankan dari folder proyek (sales-analytics):
     streamlit run app/app.py
 """
@@ -19,9 +19,36 @@ st.set_page_config(page_title="Sales Analytics", page_icon="📊", layout="wide"
 # ----------------------------------------------------------------------------
 # 1. Load data (di-cache: hanya dibaca sekali, bukan setiap filter berubah)
 # ----------------------------------------------------------------------------
-@st.cache_data
+def unduh_dari_kaggle() -> pd.DataFrame:
+    """Dipakai saat online (file parquet tidak ada): unduh data langsung dari Kaggle.
+
+    Token Kaggle dibaca dari Secrets Streamlit (KAGGLE_API_TOKEN), tidak pernah
+    ditulis di kode atau di-upload ke GitHub.
+    """
+    import os
+    try:
+        os.environ["KAGGLE_API_TOKEN"] = st.secrets["KAGGLE_API_TOKEN"]
+    except Exception:
+        st.error("Data tidak ditemukan dan token Kaggle belum diatur di Secrets "
+                 "(KAGGLE_API_TOKEN). Lihat README untuk cara menjalankan.")
+        st.stop()
+    import kagglehub  # di-import setelah token di-set
+
+    folder = Path(kagglehub.competition_download("store-sales-time-series-forecasting"))
+    train = pd.read_csv(folder / "train.csv", parse_dates=["date"],
+                        usecols=["date", "store_nbr", "family", "sales", "onpromotion"])
+    stores = pd.read_csv(folder / "stores.csv", usecols=["store_nbr", "city", "type"])
+    data = train.merge(stores, on="store_nbr")
+    for kolom in ["family", "city", "type"]:
+        data[kolom] = data[kolom].astype("category")
+    return data
+
+
+@st.cache_data(show_spinner="Menyiapkan data (pertama kali bisa sekitar 1 menit)...")
 def load_data() -> pd.DataFrame:
-    return pd.read_parquet(DATA_PATH)
+    if DATA_PATH.exists():                 # di laptop: pakai file parquet buatan notebook
+        return pd.read_parquet(DATA_PATH)
+    return unduh_dari_kaggle()             # online: unduh dari Kaggle
 
 
 def format_angka(x: float) -> str:
@@ -106,6 +133,7 @@ k2.metric("Rata-rata per hari", format_angka(harian.mean()))
 k3.metric("Toko aktif", f"{toko_aktif}")
 k4.metric("Hari paling ramai", pola.idxmax(),
           f"{(pola.max() / pola.min() - 1) * 100:+.0f}% vs hari paling sepi ({pola.idxmin()})")
+
 kat_per_total = data.groupby("family", observed=True)["sales"].sum()
 k5.metric("Kategori terlaris", str(kat_per_total.idxmax()),
           f"{kat_per_total.max() / total * 100:.0f}% dari total penjualan")
