@@ -1,6 +1,6 @@
 # 📊 Sales Analytics Dashboard
 
-Dashboard interaktif untuk menganalisis penjualan ritel: tren, pola mingguan, efek gajian, efek promo, dan performa toko. Dibangun dengan Python, pandas, Plotly, dan Streamlit.
+Dashboard interaktif untuk menganalisis penjualan ritel (tren, pola mingguan, efek gajian, efek promo, dan performa toko) sekaligus **memprediksi penjualan 16 hari ke depan dengan machine learning**. Bisa dipakai dengan data contoh atau data penjualan sendiri (CSV/Excel). Dibangun dengan Python, pandas, Plotly, Streamlit, dan LightGBM.
 
 🔗 **Demo online:** https://michaelsheyrt-sales-analytics.streamlit.app
 
@@ -73,7 +73,7 @@ python -m pip install jupyter      # untuk menjalankan notebook
 3. Jalankan dashboard:
 
 ```bash
-streamlit run app/app.py
+python -m streamlit run app/app.py  
 ```
 
 ## Struktur proyek
@@ -97,3 +97,4 @@ sales-analytics/
 - [x] Upload CSV sendiri, supaya dashboard bisa dipakai untuk data bisnis lain
 - [x] Forecasting penjualan 16 hari ke depan (LightGBM) dan rekomendasi stok
 - [x] Deploy online di Streamlit Community Cloud
+- [ ] Rekomendasi stok berdasarkan hasil prediksi
