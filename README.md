@@ -31,6 +31,7 @@ Data tidak disertakan di repository ini. Unduh dari [halaman kompetisi Kaggle](h
 
 ## Fitur dashboard
 
+- **Upload data sendiri (CSV/Excel):** kolom tanggal, penjualan, produk, dan cabang ditebak otomatis; format `Rp 1.250.000` dan data per transaksi didukung. Tersedia template dan contoh data kedai kopi (fiktif).
 - Filter rentang tanggal, tipe toko, kota, dan kategori produk
 - KPI: total penjualan (dibanding periode sebelumnya), rata-rata per hari, jumlah toko aktif, hari paling ramai, kategori terlaris
 - Grafik tren harian, mingguan, atau bulanan (periode yang tidak penuh di ujung rentang disembunyikan supaya tidak menyesatkan)
@@ -69,6 +70,6 @@ sales-analytics/
 
 ## Rencana pengembangan
 
-- [ ] Upload CSV sendiri, supaya dashboard bisa dipakai untuk data bisnis lain
+- [x] Upload CSV sendiri, supaya dashboard bisa dipakai untuk data bisnis lain
 - [ ] Forecasting penjualan 16 hari ke depan (LightGBM) dan rekomendasi stok
 - [x] Deploy online di Streamlit Community Cloud
