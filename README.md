@@ -29,6 +29,23 @@ Data tidak disertakan di repository ini. Unduh dari [halaman kompetisi Kaggle](h
 5. **Efek promo berbeda per kategori.** Penjualan Beverages dan Produce naik sekitar 1,8–1,9 kali saat ada promo, sedangkan Hardware dan Home Appliances hampir tidak terpengaruh. Catatan: ini korelasi, bukan bukti sebab-akibat, karena promo bisa bertepatan dengan musim ramai.
 6. **Toko tipe A paling besar.** Rata-rata penjualan harian toko tipe A sekitar 17–37 ribu, sekitar 2–4 kali lipat toko tipe C. Arti tipe toko tidak dijelaskan di dataset, jadi ini dugaan dari data.
 
+## Prediksi penjualan (machine learning)
+
+Model **LightGBM** memprediksi penjualan per kategori untuk 16 hari ke depan.
+
+- **Fitur:** pola hari yang sama di minggu-minggu sebelumnya, rata-rata bergulir, kalender (tanggal, bulan, hari sejak gajian, libur nasional), dan jadwal promo.
+- **Tanpa data leakage:** semua fitur penjualan masa lalu berjarak minimal 16 hari, sehingga model hanya memakai informasi yang benar-benar tersedia saat prediksi dibuat.
+- **Diuji dengan backtesting di 6 periode** (Maret–Agustus 2017):
+
+| | Rata-rata meleset (WAPE) |
+|---|---|
+| Metode sederhana ("sama dengan minggu lalu") | 12,9% |
+| **LightGBM** | **9,0%** |
+
+Model lebih akurat di 5 dari 6 periode dan jauh lebih stabil (6–10%, dibanding 6–23% untuk metode sederhana). Kategori bervolume besar paling akurat (Grocery I ±4%, Beverages ±6%).
+
+Detail eksperimen ada di `notebooks/02_forecasting.ipynb`.
+
 ## Fitur dashboard
 
 - **Upload data sendiri (CSV/Excel):** kolom tanggal, penjualan, produk, dan cabang ditebak otomatis; format `Rp 1.250.000` dan data per transaksi didukung. Tersedia template dan contoh data kedai kopi (fiktif).
@@ -37,6 +54,7 @@ Data tidak disertakan di repository ini. Unduh dari [halaman kompetisi Kaggle](h
 - Grafik tren harian, mingguan, atau bulanan (periode yang tidak penuh di ujung rentang disembunyikan supaya tidak menyesatkan)
 - Pola penjualan per hari dalam seminggu dan 10 kategori terlaris
 - Perbandingan performa antar toko
+- **Tab Prediksi 16 hari:** prediksi total dan per kategori, akurasi model yang diuji otomatis pada data yang dipakai, perbandingan dengan metode sederhana, dan unduhan prediksi harian (CSV).
 
 ## Cara menjalankan
 
@@ -62,14 +80,20 @@ streamlit run app/app.py
 
 ```
 sales-analytics/
-├── app/app.py                       # dashboard Streamlit
-├── notebooks/01_eksplorasi.ipynb    # eksplorasi data & temuan
+├── app/
+│   ├── app.py                         # dashboard Streamlit
+│   ├── data_upload.py                 # baca & bersihkan file upload
+│   └── forecast.py                    # model prediksi 16 hari (LightGBM)
+├── contoh/contoh_data_kedai_kopi.csv  # contoh data (fiktif)
+├── notebooks/
+│   ├── 01_eksplorasi.ipynb            # eksplorasi data & temuan
+│   └── 02_forecasting.ipynb           # eksperimen & backtesting model
 ├── requirements.txt
-└── data/                            # (tidak di-upload) file CSV dari Kaggle
+└── data/                              # (tidak di-upload) file CSV dari Kaggle
 ```
 
 ## Rencana pengembangan
 
 - [x] Upload CSV sendiri, supaya dashboard bisa dipakai untuk data bisnis lain
-- [ ] Forecasting penjualan 16 hari ke depan (LightGBM) dan rekomendasi stok
+- [x] Forecasting penjualan 16 hari ke depan (LightGBM) dan rekomendasi stok
 - [x] Deploy online di Streamlit Community Cloud
