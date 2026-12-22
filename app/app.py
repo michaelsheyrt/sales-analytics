@@ -1,5 +1,5 @@
 """
-Sales Analytics Dashboard - versi 1.1
+Sales Analytics Dashboard - versi 1.3 (bisa upload data sendiri)
 Jalankan dari folder proyek (sales-analytics):
     streamlit run app/app.py
 """
@@ -10,14 +10,19 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "sales.parquet"
+from data_upload import (LABEL, TIDAK_ADA, baca_file, ke_format_standar,
+                         tebak_kolom, template_csv)
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_PATH = ROOT / "data" / "sales.parquet"
+CONTOH_PATH = ROOT / "contoh" / "contoh_data_kedai_kopi.csv"
 HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 
 st.set_page_config(page_title="Sales Analytics", page_icon="📊", layout="wide")
 
 
 # ----------------------------------------------------------------------------
-# 1. Load data (di-cache: hanya dibaca sekali, bukan setiap filter berubah)
+# 1a. Data contoh (supermarket Favorita) - di-cache, hanya dibaca sekali
 # ----------------------------------------------------------------------------
 def unduh_dari_kaggle() -> pd.DataFrame:
     """Dipakai saat online (file parquet tidak ada): unduh data langsung dari Kaggle.
@@ -45,16 +50,93 @@ def unduh_dari_kaggle() -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner="Menyiapkan data (pertama kali bisa sekitar 1 menit)...")
-def load_data() -> pd.DataFrame:
+def load_data_contoh() -> pd.DataFrame:
     if DATA_PATH.exists():                 # di laptop: pakai file parquet buatan notebook
         return pd.read_parquet(DATA_PATH)
     return unduh_dari_kaggle()             # online: unduh dari Kaggle
 
 
+# ----------------------------------------------------------------------------
+# 1b. Data milik pengguna (upload CSV/Excel)
+# ----------------------------------------------------------------------------
+@st.cache_data(show_spinner="Membaca file...")
+def baca_upload(nama: str, isi: bytes) -> pd.DataFrame:
+    return baca_file(nama, isi)
+
+
+@st.cache_data(show_spinner="Mengolah data...")
+def olah_upload(raw: pd.DataFrame, pilihan: tuple) -> tuple[pd.DataFrame, list[str]]:
+    return ke_format_standar(raw, dict(pilihan))
+
+
+def halaman_panduan_upload():
+    st.title("📊 Sales Analytics Dashboard")
+    st.subheader("Analisis data penjualanmu sendiri")
+    st.markdown(
+        "Upload file **CSV atau Excel** berisi data penjualan di sidebar kiri.\n\n"
+        "**Yang wajib ada:** kolom **tanggal** dan kolom **nilai penjualan** "
+        "(boleh pakai format `Rp 25.000`).\n\n"
+        "**Opsional:** kolom **produk/kategori** dan kolom **toko/cabang**. "
+        "Data per transaksi (banyak baris per hari) juga bisa, nanti dijumlahkan otomatis.\n\n"
+        "🔒 File hanya diproses selama halaman ini dibuka dan tidak disimpan."
+    )
+    c1, c2 = st.columns(2)
+    c1.download_button("⬇️ Unduh template CSV", template_csv(),
+                       "template_penjualan.csv", "text/csv")
+    if CONTOH_PATH.exists():
+        c2.download_button("⬇️ Unduh contoh data (kedai kopi fiktif)",
+                           CONTOH_PATH.read_bytes(), CONTOH_PATH.name, "text/csv")
+    st.stop()
+
+
+def siapkan_data_upload(file) -> tuple[pd.DataFrame, str]:
+    try:
+        raw = baca_upload(file.name, file.getvalue())
+    except Exception as e:
+        st.error(f"File tidak bisa dibaca: {e}")
+        st.stop()
+    if raw.empty:
+        st.error("File-nya kosong.")
+        st.stop()
+
+    kolom = [str(k) for k in raw.columns]
+    raw.columns = kolom
+    with st.sidebar.expander("Pengaturan kolom", expanded=True):
+        st.caption("Sudah ditebak otomatis. Ubah kalau kurang tepat.")
+        pilihan = {}
+        for jenis in ["date", "sales", "family", "store_nbr"]:
+            wajib = jenis in ("date", "sales")
+            opsi = kolom if wajib else [TIDAK_ADA] + kolom
+            tebakan = tebak_kolom(kolom, jenis)
+            idx = opsi.index(tebakan) if tebakan in opsi else 0
+            pilihan[jenis] = st.selectbox(LABEL[jenis] + (" *" if wajib else ""), opsi,
+                                          index=idx, key=f"kolom_{jenis}")
+
+    data, catatan = olah_upload(raw, tuple(pilihan.items()))
+    for c in catatan:
+        st.sidebar.warning(c)
+    if data.empty:
+        st.error("Tidak ada baris yang bisa dipakai. Cek lagi pilihan kolom tanggal "
+                 "dan nilai penjualan di sidebar.")
+        st.stop()
+    return data, f"File: {file.name}"
+
+
+def tampilkan(fig, tinggi: int = 330, sumbu_angka: str = "y"):
+    """Gaya seragam untuk semua grafik + angka format Indonesia (90.000.000, bukan 90M,
+    karena 'M' di Plotly berarti juta, sedangkan di KPI kita 'M' bisa terbaca miliar)."""
+    fig.update_layout(margin=dict(t=10, b=10), height=tinggi, separators=",.")
+    if sumbu_angka == "y":
+        fig.update_yaxes(tickformat=",.0f")
+    else:
+        fig.update_xaxes(tickformat=",.0f")
+    st.plotly_chart(fig, width="stretch")
+
+
 def format_angka(x: float) -> str:
-    """1234567 -> '1,23 jt', 12345 -> '12,3 rb'."""
+    """1234567 -> '1,23 jt', 12345 -> '12,3 rb', 2e9 -> '2,00 miliar'."""
     if abs(x) >= 1e9:
-        return f"{x / 1e9:,.2f} M".replace(".", ",")
+        return f"{x / 1e9:,.2f} miliar".replace(".", ",")
     if abs(x) >= 1e6:
         return f"{x / 1e6:,.2f} jt".replace(".", ",")
     if abs(x) >= 1e3:
@@ -62,27 +144,49 @@ def format_angka(x: float) -> str:
     return f"{x:,.0f}"
 
 
-df = load_data()
+# ----------------------------------------------------------------------------
+# 2. Sidebar: pilih sumber data
+# ----------------------------------------------------------------------------
+st.sidebar.header("Sumber data")
+sumber = st.sidebar.radio("Data yang dianalisis",
+                          ["Contoh: supermarket (Kaggle)", "Upload data sendiri"],
+                          label_visibility="collapsed")
+
+if sumber.startswith("Upload"):
+    file = st.sidebar.file_uploader("File CSV atau Excel", type=["csv", "xlsx"])
+    if file is None:
+        halaman_panduan_upload()
+    df, label_sumber = siapkan_data_upload(file)
+else:
+    df = load_data_contoh()
+    label_sumber = "Data: Corporación Favorita (Kaggle)"
+
+# Bagian dashboard yang hanya muncul kalau datanya punya informasi tersebut
+ada_toko = df["store_nbr"].nunique() > 1
+ada_kategori = df["family"].nunique() > 1
+ada_kota = df["city"].nunique() > 1
+ada_tipe = df["type"].nunique() > 1
 
 # ----------------------------------------------------------------------------
-# 2. Sidebar: filter
+# 3. Sidebar: filter
 # ----------------------------------------------------------------------------
 st.sidebar.header("Filter")
 
 tgl_min, tgl_max = df["date"].min().date(), df["date"].max().date()
-rentang = st.sidebar.date_input(
-    "Rentang tanggal",
-    value=((pd.Timestamp(tgl_max) - pd.DateOffset(months=6)).date(), tgl_max),
-    min_value=tgl_min, max_value=tgl_max,
-)
+awal_default = max(tgl_min, (pd.Timestamp(tgl_max) - pd.DateOffset(months=6)).date())
+rentang = st.sidebar.date_input("Rentang tanggal", value=(awal_default, tgl_max),
+                                min_value=tgl_min, max_value=tgl_max)
 if not isinstance(rentang, tuple) or len(rentang) != 2:
     st.info("Pilih tanggal awal dan tanggal akhir di sidebar.")
     st.stop()
 mulai, akhir = pd.Timestamp(rentang[0]), pd.Timestamp(rentang[1])
 
-tipe = st.sidebar.multiselect("Tipe toko", sorted(df["type"].unique()))
-kota = st.sidebar.multiselect("Kota", sorted(df["city"].unique()))
-kategori = st.sidebar.multiselect("Kategori produk", sorted(df["family"].unique()))
+tipe = st.sidebar.multiselect("Tipe toko", sorted(df["type"].unique())) if ada_tipe else []
+kota = st.sidebar.multiselect("Kota", sorted(df["city"].unique())) if ada_kota else []
+toko = (st.sidebar.multiselect("Toko / cabang", sorted(df["store_nbr"].astype(str).unique()))
+        if ada_toko and sumber.startswith("Upload") else [])
+kategori = (st.sidebar.multiselect("Kategori produk", sorted(df["family"].unique()))
+            if ada_kategori else [])
 resolusi = st.sidebar.radio("Tampilkan tren per", ["Hari", "Minggu", "Bulan"], index=1)
 
 st.sidebar.caption("Filter yang dikosongkan berarti semua dipilih.")
@@ -94,6 +198,8 @@ def terapkan_filter(data: pd.DataFrame, dari: pd.Timestamp, sampai: pd.Timestamp
         m &= data["type"].isin(tipe)
     if kota:
         m &= data["city"].isin(kota)
+    if toko:
+        m &= data["store_nbr"].astype(str).isin(toko)
     if kategori:
         m &= data["family"].isin(kategori)
     return data[m]
@@ -110,36 +216,46 @@ sebelumnya = terapkan_filter(df, mulai - pd.Timedelta(days=jumlah_hari),
                              mulai - pd.Timedelta(days=1))
 
 # ----------------------------------------------------------------------------
-# 3. Judul & KPI
+# 4. Judul & KPI
 # ----------------------------------------------------------------------------
 st.title("📊 Sales Analytics Dashboard")
-st.caption(f"Periode {mulai:%d %b %Y} – {akhir:%d %b %Y} ({jumlah_hari} hari) · "
-           "Data: Corporación Favorita (Kaggle)")
+st.caption(f"Periode {mulai:%d %b %Y} – {akhir:%d %b %Y} ({jumlah_hari} hari) · {label_sumber}")
 
 total = data["sales"].sum()
 total_lalu = sebelumnya["sales"].sum()
 delta = (total / total_lalu - 1) * 100 if total_lalu > 0 else None
 
-harian = data.groupby("date")["sales"].sum()
-toko_aktif = data.loc[data["sales"] > 0, "store_nbr"].nunique()
+# Hari tanpa transaksi diisi 0 supaya rata-rata per hari tidak "terlalu bagus"
+harian = (data.groupby("date")["sales"].sum()
+              .reindex(pd.date_range(mulai, akhir), fill_value=0)
+              .rename_axis("date"))
 buka = harian[harian > 0]                          # buang hari tutup (mis. 1 Jan)
 pola = buka.groupby(buka.index.day_of_week).mean()
 pola.index = [HARI[i] for i in pola.index]
 
-k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric("Total penjualan", format_angka(total),
-          f"{delta:+.1f}% vs periode sebelumnya" if delta is not None else None)
-k2.metric("Rata-rata per hari", format_angka(harian.mean()))
-k3.metric("Toko aktif", f"{toko_aktif}")
-k4.metric("Hari paling ramai", pola.idxmax(),
-          f"{(pola.max() / pola.min() - 1) * 100:+.0f}% vs hari paling sepi ({pola.idxmin()})")
+# Format tiap KPI: (judul, nilai, keterangan kecil, tooltip)
+kpi = [("Total penjualan", format_angka(total),
+        f"{delta:+.1f}% vs periode sebelumnya" if delta is not None else None, None),
+       ("Rata-rata per hari", format_angka(harian.mean()), None, None)]
+if ada_toko:
+    kpi.append(("Toko aktif", f"{data.loc[data['sales'] > 0, 'store_nbr'].nunique()}", None, None))
+else:
+    kpi.append(("Hari ada penjualan", f"{(harian > 0).sum()} dari {jumlah_hari}", None, None))
+if len(pola) >= 2:
+    kpi.append(("Hari paling ramai", pola.idxmax(),
+                f"{(pola.max() / pola.min() - 1) * 100:+.0f}% vs hari paling sepi ({pola.idxmin()})", None))
+if ada_kategori:
+    kat_per_total = data.groupby("family", observed=True)["sales"].sum()
+    nama = str(kat_per_total.idxmax())
+    kpi.append(("Kategori terlaris", nama if len(nama) <= 14 else nama[:13] + "…",
+                f"{kat_per_total.max() / total * 100:.0f}% dari total penjualan" if total else None,
+                nama))
 
-kat_per_total = data.groupby("family", observed=True)["sales"].sum()
-k5.metric("Kategori terlaris", str(kat_per_total.idxmax()),
-          f"{kat_per_total.max() / total * 100:.0f}% dari total penjualan")
+for kolom_st, (judul, nilai, keterangan, tooltip) in zip(st.columns(len(kpi)), kpi):
+    kolom_st.metric(judul, nilai, keterangan, help=tooltip)
 
 # ----------------------------------------------------------------------------
-# 4. Tren penjualan
+# 5. Tren penjualan
 # ----------------------------------------------------------------------------
 st.subheader("Tren penjualan")
 kode = {"Hari": "D", "Minggu": "W", "Bulan": "MS"}[resolusi]
@@ -158,50 +274,50 @@ if lengkap.any() and not lengkap.all():
     tren = tren[lengkap]
     st.caption(f"Periode {resolusi.lower()} yang tidak penuh di awal/akhir rentang tidak ditampilkan.")
 
-fig = px.line(tren, x="date", y="sales", labels={"date": "", "sales": "Penjualan"})
-fig.update_layout(margin=dict(t=10, b=10), height=330)
-st.plotly_chart(fig, width="stretch")
+fig = px.line(tren, x="date", y="sales", labels={"date": "", "sales": "Penjualan"}, markers=len(tren) < 40)
+tampilkan(fig)
 
 # ----------------------------------------------------------------------------
-# 5. Pola mingguan & kategori teratas
+# 6. Pola mingguan & kategori teratas
 # ----------------------------------------------------------------------------
-kiri, kanan = st.columns(2)
+kiri, kanan = st.columns(2) if ada_kategori else (st.container(), None)
 
 with kiri:
     st.subheader("Rata-rata per hari dalam seminggu")
     fig = px.bar(x=pola.index, y=pola.values, labels={"x": "", "y": "Rata-rata penjualan"})
-    fig.update_layout(margin=dict(t=10, b=10), height=330)
-    st.plotly_chart(fig, width="stretch")
+    tampilkan(fig)
 
-with kanan:
-    st.subheader("10 kategori terlaris")
-    top_kat = (data.groupby("family", observed=True)["sales"].sum()
-                   .nlargest(10).sort_values())
-    fig = px.bar(x=top_kat.values, y=top_kat.index.astype(str), orientation="h",
-                 labels={"x": "Total penjualan", "y": ""})
-    fig.update_layout(margin=dict(t=10, b=10), height=330)
-    st.plotly_chart(fig, width="stretch")
+if kanan is not None:
+    with kanan:
+        st.subheader("10 kategori terlaris")
+        top_kat = (data.groupby("family", observed=True)["sales"].sum()
+                       .nlargest(10).sort_values())
+        fig = px.bar(x=top_kat.values, y=top_kat.index.astype(str), orientation="h",
+                     labels={"x": "Total penjualan", "y": ""})
+        tampilkan(fig, sumbu_angka="x")
 
 # ----------------------------------------------------------------------------
-# 6. Perbandingan toko
+# 7. Perbandingan toko
 # ----------------------------------------------------------------------------
-st.subheader("Performa toko")
-per_toko = (data.groupby(["store_nbr", "city", "type"], observed=True)["sales"].sum()
-                .reset_index()
-                .sort_values("sales", ascending=False))
-per_toko = per_toko[per_toko["sales"] > 0]
-per_toko["porsi_%"] = (per_toko["sales"] / per_toko["sales"].sum() * 100).round(1)
+if ada_toko:
+    st.subheader("Performa toko")
+    per_toko = (data.groupby(["store_nbr", "city", "type"], observed=True)["sales"].sum()
+                    .reset_index()
+                    .sort_values("sales", ascending=False))
+    per_toko = per_toko[per_toko["sales"] > 0]
+    per_toko["porsi_%"] = (per_toko["sales"] / per_toko["sales"].sum() * 100).round(1)
 
-fig = px.bar(per_toko, x="store_nbr", y="sales", color="type",
-             hover_data=["city", "porsi_%"],
-             labels={"store_nbr": "Nomor toko", "sales": "Total penjualan", "type": "Tipe"})
-fig.update_xaxes(type="category", categoryorder="total descending")
-fig.update_layout(margin=dict(t=10, b=10), height=350)
-st.plotly_chart(fig, width="stretch")
+    fig = px.bar(per_toko, x="store_nbr", y="sales", color="type" if ada_tipe else None,
+                 hover_data=["city", "porsi_%"] if ada_kota else ["porsi_%"],
+                 labels={"store_nbr": "Toko", "sales": "Total penjualan", "type": "Tipe"})
+    fig.update_xaxes(type="category", categoryorder="total descending")
+    tampilkan(fig, 350)
 
-with st.expander("Lihat tabel per toko"):
-    st.dataframe(
-        per_toko.rename(columns={"store_nbr": "Toko", "city": "Kota", "type": "Tipe",
-                                 "sales": "Total penjualan", "porsi_%": "Porsi (%)"}),
-        hide_index=True, width="stretch",
-    )
+    kolom_tabel = ["store_nbr"] + (["city"] if ada_kota else []) + (["type"] if ada_tipe else []) \
+        + ["sales", "porsi_%"]
+    with st.expander("Lihat tabel per toko"):
+        st.dataframe(
+            per_toko[kolom_tabel].rename(columns={"store_nbr": "Toko", "city": "Kota", "type": "Tipe",
+                                                  "sales": "Total penjualan", "porsi_%": "Porsi (%)"}),
+            hide_index=True, width="stretch",
+        )
